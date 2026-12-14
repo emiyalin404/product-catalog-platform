@@ -1,0 +1,950 @@
+openapi: 3.1.0
+info:
+  title: 多租戶商品展示平台 API
+  version: 0.1.0
+  description: 租戶由主機名稱、路徑前綴或登入身分判定。時間為 Unix 毫秒（UTC），金額為貨幣最小單位。
+servers:
+  - url: '{origin}{pathPrefix}'
+    variables:
+      origin: {default: 'https://example.com'}
+      pathPrefix: {default: '', description: 路徑型租戶的前綴}
+security:
+  - adminAuth: []
+tags:
+  - {name: public}
+  - {name: admin}
+  - {name: platform}
+
+paths:
+  /api/site:
+    get:
+      operationId: getSite
+      summary: 取得網站公開設定
+      tags: [public]
+      security: []
+      x-roles: [visitor]
+      responses:
+        '200': {$ref: '#/components/responses/Site'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/products:
+    get:
+      operationId: listProducts
+      summary: 已上架商品列表
+      description: showPrices 為 false 時忽略價格排序。
+      tags: [public]
+      security: []
+      x-roles: [visitor]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+        - {$ref: '#/components/parameters/Q'}
+        - {$ref: '#/components/parameters/CategoryId'}
+        - {$ref: '#/components/parameters/Sort'}
+        - {name: featured, in: query, schema: {type: boolean}, description: true 時只回推薦商品}
+      responses:
+        '200': {$ref: '#/components/responses/PublicProductList'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/products/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getProduct
+      summary: 已上架商品詳情
+      tags: [public]
+      security: []
+      x-roles: [visitor]
+      responses:
+        '200': {$ref: '#/components/responses/PublicProduct'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/categories:
+    get:
+      operationId: listCategories
+      summary: 分類列表（依 sortOrder 排序）
+      tags: [public]
+      security: []
+      x-roles: [visitor]
+      responses:
+        '200': {$ref: '#/components/responses/PublicCategoryList'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/themes:
+    get:
+      operationId: listThemes
+      summary: 可用主題
+      tags: [public]
+      security: []
+      x-roles: [visitor]
+      responses:
+        '200': {$ref: '#/components/responses/ThemeList'}
+        '429': {$ref: '#/components/responses/TooMany'}
+
+  /api/admin/me:
+    get:
+      operationId: getMe
+      summary: 目前使用者與角色
+      tags: [admin]
+      x-prd-addition: true
+      x-roles: [tenant_admin, tenant_editor, platform_admin]
+      responses:
+        '200': {$ref: '#/components/responses/Me'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/products:
+    get:
+      operationId: adminListProducts
+      summary: 商品列表（含草稿與下架）
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+        - {$ref: '#/components/parameters/Q'}
+        - {$ref: '#/components/parameters/CategoryId'}
+        - {$ref: '#/components/parameters/Sort'}
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/ProductStatus'}}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProductList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    post:
+      operationId: createProduct
+      summary: 新增商品（預設草稿）
+      description: 超過商品數量上限回 409。
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      requestBody: {$ref: '#/components/requestBodies/ProductCreate'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminProduct'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/products/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: adminGetProduct
+      summary: 讀取單一商品
+      tags: [admin]
+      x-prd-addition: true
+      x-roles: [tenant_admin, tenant_editor]
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    patch:
+      operationId: updateProduct
+      summary: 修改商品、上下架、排序
+      description: attributes 若提供則整批取代。
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      requestBody: {$ref: '#/components/requestBodies/ProductUpdate'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    delete:
+      operationId: deleteProduct
+      summary: 軟刪除商品
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/products/{id}/images/order:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    put:
+      operationId: reorderImages
+      summary: 圖片重新排序
+      description: 必須列出該商品全部圖片 ID，第一張為主圖。
+      tags: [admin]
+      x-prd-addition: true
+      x-roles: [tenant_admin, tenant_editor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [imageIds]
+              properties:
+                imageIds: {type: array, maxItems: 20, uniqueItems: true, items: {$ref: '#/components/schemas/Id'}}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/images:
+    post:
+      operationId: createImage
+      summary: 上傳或連結商品圖片
+      description: 檢查檔案內容與 MIME；上限 5 MB，每商品 20 張。超過張數或容量配額回 409。
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [productId, file]
+              properties:
+                productId: {$ref: '#/components/schemas/Id'}
+                file: {$ref: '#/components/schemas/ImageFile'}
+                altText: {$ref: '#/components/schemas/AltText'}
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [productId, url]
+              properties:
+                productId: {$ref: '#/components/schemas/Id'}
+                url: {$ref: '#/components/schemas/HttpsUrl'}
+                altText: {$ref: '#/components/schemas/AltText'}
+      responses:
+        '201': {$ref: '#/components/responses/Image'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/images/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    delete:
+      operationId: deleteImage
+      summary: 刪除圖片
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/categories:
+    get:
+      operationId: adminListCategories
+      summary: 分類列表
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      responses:
+        '200': {$ref: '#/components/responses/AdminCategoryList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    post:
+      operationId: createCategory
+      summary: 新增分類（名稱不可重複）
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      requestBody: {$ref: '#/components/requestBodies/CategoryCreate'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminCategory'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/categories/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    patch:
+      operationId: updateCategory
+      summary: 修改分類
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      requestBody: {$ref: '#/components/requestBodies/CategoryUpdate'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminCategory'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    delete:
+      operationId: deleteCategory
+      summary: 刪除分類，相關商品改為未分類
+      tags: [admin]
+      x-roles: [tenant_admin, tenant_editor]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/settings:
+    get:
+      operationId: getSettings
+      summary: 讀取網站設定
+      tags: [admin]
+      x-prd-addition: true
+      x-roles: [tenant_admin, tenant_editor]
+      responses:
+        '200': {$ref: '#/components/responses/Settings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    patch:
+      operationId: updateSettings
+      summary: 修改網站設定
+      description: 巢狀物件整個取代；變更 currency 不換算既有價格。
+      tags: [admin]
+      x-roles: [tenant_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteFields'
+              minProperties: 1
+              unevaluatedProperties: false
+      responses:
+        '200': {$ref: '#/components/responses/Settings'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/settings/assets/{kind}:
+    parameters:
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [logo, banner, favicon]}}
+    put:
+      operationId: uploadSiteAsset
+      summary: 上傳 Logo、Banner 或 Favicon
+      tags: [admin]
+      x-prd-addition: true
+      x-roles: [tenant_admin]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: {$ref: '#/components/schemas/ImageFile'}
+      responses:
+        '200': {$ref: '#/components/responses/Settings'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/audit-logs:
+    get:
+      operationId: adminListAuditLogs
+      summary: 本租戶操作紀錄
+      tags: [admin]
+      x-prd-addition: true
+      x-roles: [tenant_admin]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/AuditLogList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/export:
+    get:
+      operationId: exportData
+      summary: 匯出商品 CSV 或 JSON 資料包
+      description: CSV 為 UTF-8 含 BOM，並跳脫公式開頭字元。
+      tags: [admin]
+      x-roles: [tenant_admin]
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [csv, json], default: csv}}
+      responses:
+        '200': {$ref: '#/components/responses/Export'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/admin/import:
+    post:
+      operationId: importProducts
+      summary: CSV 批次匯入（同步）
+      description: >-
+        最多 200 列、1 MB，較大的檔案由後台分批送出。欄位為 id,name,description,price,category,status,sortOrder,attributes。
+        id 空白為新增，否則更新；price 為主要單位，空白表示詢價；category 為既有分類名稱；
+        attributes 為 JSON 陣列。任一列有錯即全部不寫入。
+      tags: [admin]
+      x-roles: [tenant_admin]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: {type: string, contentMediaType: text/csv, maxLength: 1048576}
+                dryRun: {type: boolean, default: false}
+      responses:
+        '200': {$ref: '#/components/responses/ImportResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+
+  /api/platform/tenants:
+    get:
+      operationId: listTenants
+      summary: 租戶列表與狀態
+      tags: [platform]
+      x-phase: 5
+      x-roles: [platform_admin]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/TenantList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+    post:
+      operationId: createTenant
+      summary: 建立租戶
+      tags: [platform]
+      x-phase: 5
+      x-roles: [platform_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantFields'
+              required: [name, domains, admins]
+              unevaluatedProperties: false
+      responses:
+        '201': {$ref: '#/components/responses/Tenant'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/platform/tenants/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    patch:
+      operationId: updateTenant
+      summary: 啟停用、網址、管理員、配額
+      tags: [platform]
+      x-phase: 5
+      x-roles: [platform_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantFields'
+              minProperties: 1
+              unevaluatedProperties: false
+      responses:
+        '200': {$ref: '#/components/responses/Tenant'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/platform/tenants/{id}/export:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: exportTenant
+      summary: 匯出租戶資料（搬遷交付）
+      tags: [platform]
+      x-phase: 5
+      x-prd-addition: true
+      x-roles: [platform_admin]
+      responses:
+        '200': {$ref: '#/components/responses/TenantExport'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/platform/usage:
+    get:
+      operationId: getUsage
+      summary: 各租戶用量
+      tags: [platform]
+      x-phase: 5
+      x-roles: [platform_admin]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/UsageList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /api/platform/audit-logs:
+    get:
+      operationId: listPlatformAuditLogs
+      summary: 系統操作紀錄
+      tags: [platform]
+      x-phase: 5
+      x-roles: [platform_admin]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/AuditLogList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/TooMany'}
+
+components:
+  securitySchemes:
+    adminAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 簽發者（issuer）可設定；登入登出由簽發者處理。若採用 Cloudflare Access，權杖改由 Cf-Access-Jwt-Assertion 標頭帶入。後端依 users 與 tenant_members 授權。
+
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    Page: {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+    PageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+    Q: {name: q, in: query, schema: {type: string, maxLength: 100}}
+    CategoryId: {name: categoryId, in: query, schema: {$ref: '#/components/schemas/Id'}}
+    Sort: {name: sort, in: query, schema: {type: string, enum: [manual, newest, name, priceAsc, priceDesc], default: manual}}
+
+  requestBodies:
+    ProductCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProductFields'
+            required: [name]
+            unevaluatedProperties: false
+    ProductUpdate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProductFields'
+            minProperties: 1
+            unevaluatedProperties: false
+    CategoryCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CategoryFields'
+            required: [name]
+            unevaluatedProperties: false
+    CategoryUpdate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CategoryFields'
+            minProperties: 1
+            unevaluatedProperties: false
+
+  schemas:
+    Id: {type: string, format: uuid, description: UUIDv7}
+    Time: {type: integer, format: int64, minimum: 0}
+    Name: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+    AltText: {type: string, maxLength: 200}
+    HttpsUrl: {type: string, format: uri, pattern: '^https://', maxLength: 2048}
+    NullableUrl: {type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 2048}
+    ImageFile: {type: string, contentMediaType: application/octet-stream, maxLength: 5242880, description: 僅限 JPEG、PNG、WebP}
+    ProductStatus: {type: string, enum: [draft, published, unpublished]}
+    Role: {type: string, enum: [tenant_admin, tenant_editor]}
+    Attribute:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
+        value: {type: string, minLength: 1, maxLength: 500, pattern: '\S'}
+    ProductBase:
+      type: object
+      properties:
+        name: {$ref: '#/components/schemas/Name'}
+        description: {type: string, maxLength: 5000, description: 純文字}
+        priceMinor: {type: [integer, 'null'], minimum: 0, maximum: 999999999999, description: null 表示詢價}
+        categoryId: {type: [string, 'null'], format: uuid}
+        attributes: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/Attribute'}, description: 陣列順序即顯示順序}
+    ProductFields:
+      $ref: '#/components/schemas/ProductBase'
+      properties:
+        status: {$ref: '#/components/schemas/ProductStatus'}
+        sortOrder: {type: integer, minimum: 0, maximum: 1000000}
+        isFeatured: {type: boolean, description: 首頁推薦商品}
+    PublicImage:
+      type: object
+      required: [url, altText]
+      properties:
+        url: {$ref: '#/components/schemas/HttpsUrl'}
+        altText: {$ref: '#/components/schemas/AltText'}
+        width: {type: [integer, 'null']}
+        height: {type: [integer, 'null']}
+    Image:
+      $ref: '#/components/schemas/PublicImage'
+      required: [id, productId, sortOrder]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        productId: {$ref: '#/components/schemas/Id'}
+        sortOrder: {type: integer}
+        byteSize: {type: [integer, 'null']}
+        mimeType: {type: [string, 'null']}
+    PublicProduct:
+      $ref: '#/components/schemas/ProductBase'
+      required: [id, name, description, priceMinor, categoryId, attributes, images]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        images: {type: array, items: {$ref: '#/components/schemas/PublicImage'}}
+    AdminProduct:
+      $ref: '#/components/schemas/ProductFields'
+      required: [id, name, status, sortOrder, images, createdAt, updatedAt]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        images: {type: array, items: {$ref: '#/components/schemas/Image'}}
+        createdAt: {$ref: '#/components/schemas/Time'}
+        updatedAt: {$ref: '#/components/schemas/Time'}
+    CategoryFields:
+      type: object
+      properties:
+        name: {$ref: '#/components/schemas/Name'}
+        sortOrder: {type: integer, minimum: 0, maximum: 1000000}
+    PublicCategory:
+      type: object
+      required: [id, name]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {$ref: '#/components/schemas/Name'}
+    AdminCategory:
+      $ref: '#/components/schemas/PublicCategory'
+      required: [sortOrder, createdAt, updatedAt]
+      properties:
+        sortOrder: {type: integer, minimum: 0}
+        createdAt: {$ref: '#/components/schemas/Time'}
+        updatedAt: {$ref: '#/components/schemas/Time'}
+    Theme:
+      type: object
+      required: [themeKey, name]
+      properties:
+        themeKey: {$ref: '#/components/schemas/ThemeKey'}
+        name: {type: string}
+    ThemeKey: {type: string, pattern: '^[a-z0-9-]{1,50}$', description: 必須存在於 themes 表，例如 minimal、japanese、tech、luxury}
+    Color: {type: string, pattern: '^#[0-9A-Fa-f]{6}$'}
+    FontKey: {type: string, pattern: '^[a-z0-9-]{1,50}$'}
+    SiteFields:
+      type: object
+      properties:
+        brandName: {$ref: '#/components/schemas/Name'}
+        logoUrl: {$ref: '#/components/schemas/NullableUrl'}
+        faviconUrl: {$ref: '#/components/schemas/NullableUrl'}
+        about: {type: string, maxLength: 5000, description: 品牌介紹，純文字}
+        banner:
+          type: object
+          additionalProperties: false
+          properties:
+            imageUrl: {$ref: '#/components/schemas/NullableUrl'}
+            title: {type: string, maxLength: 120}
+            subtitle: {type: string, maxLength: 300}
+            linkUrl: {$ref: '#/components/schemas/NullableUrl'}
+        contact:
+          type: object
+          additionalProperties: false
+          properties:
+            email: {type: [string, 'null'], format: email, maxLength: 254}
+            phone: {type: [string, 'null'], maxLength: 40}
+            address: {type: [string, 'null'], maxLength: 300}
+        social:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [platform, url]
+            properties:
+              platform: {type: string, enum: [facebook, instagram, line, youtube, x, tiktok, other]}
+              url: {$ref: '#/components/schemas/HttpsUrl'}
+        seo:
+          type: object
+          additionalProperties: false
+          properties:
+            title: {type: string, maxLength: 70}
+            description: {type: string, maxLength: 160}
+        themeKey: {$ref: '#/components/schemas/ThemeKey'}
+        colors:
+          type: object
+          additionalProperties: false
+          properties:
+            primary: {$ref: '#/components/schemas/Color'}
+            secondary: {$ref: '#/components/schemas/Color'}
+            background: {$ref: '#/components/schemas/Color'}
+            text: {$ref: '#/components/schemas/Color'}
+        fonts:
+          type: object
+          additionalProperties: false
+          properties:
+            heading: {$ref: '#/components/schemas/FontKey'}
+            body: {$ref: '#/components/schemas/FontKey'}
+        homeLayout:
+          type: array
+          maxItems: 6
+          uniqueItems: true
+          items: {type: string, enum: [banner, featured, categories, products, about, contact]}
+        showPrices: {type: boolean, description: false 時公開 API 的 priceMinor 一律為 null}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+    Settings:
+      $ref: '#/components/schemas/SiteFields'
+      required: [updatedAt]
+      properties:
+        updatedAt: {$ref: '#/components/schemas/Time'}
+    Me:
+      type: object
+      required: [id, email, role, isPlatformAdmin]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        email: {type: string, format: email}
+        role: {anyOf: [{$ref: '#/components/schemas/Role'}, {type: 'null'}]}
+        isPlatformAdmin: {type: boolean}
+    ImportResult:
+      type: object
+      required: [dryRun, totalRows, created, updated, failed, errors]
+      properties:
+        dryRun: {type: boolean}
+        totalRows: {type: integer, maximum: 200}
+        created: {type: integer}
+        updated: {type: integer}
+        failed: {type: integer}
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row, code, message]
+            properties:
+              row: {type: integer, minimum: 2}
+              field: {type: [string, 'null']}
+              code: {type: string}
+              message: {type: string}
+    Backup:
+      type: object
+      description: 資料包不含帳號與操作紀錄，不能作為完整備份
+      required: [exportedAt, settings, categories, products, files]
+      properties:
+        exportedAt: {$ref: '#/components/schemas/Time'}
+        settings: {$ref: '#/components/schemas/Settings'}
+        categories: {type: array, items: {$ref: '#/components/schemas/AdminCategory'}}
+        products: {type: array, items: {$ref: '#/components/schemas/AdminProduct'}}
+        files:
+          type: array
+          description: 圖片與網站素材清單，供搬遷使用
+          items:
+            type: object
+            required: [url, storageProvider]
+            properties:
+              imageId: {type: [string, 'null'], format: uuid}
+              assetKind: {type: [string, 'null'], enum: [logo, banner, favicon, null]}
+              url: {$ref: '#/components/schemas/HttpsUrl'}
+              storageProvider: {type: string, enum: [cloudinary, r2, s3, external]}
+              objectKey: {type: [string, 'null']}
+    TenantBackup:
+      $ref: '#/components/schemas/Backup'
+      required: [tenant, members, auditLogs]
+      properties:
+        tenant: {$ref: '#/components/schemas/Tenant'}
+        members:
+          type: array
+          items:
+            type: object
+            required: [email, role]
+            properties:
+              email: {type: string, format: email}
+              role: {$ref: '#/components/schemas/Role'}
+        auditLogs: {type: array, items: {$ref: '#/components/schemas/AuditLog'}}
+    AuditLog:
+      type: object
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        actorEmail: {type: string}
+        action: {type: string}
+        targetType: {type: string}
+        targetId: {type: [string, 'null']}
+        createdAt: {$ref: '#/components/schemas/Time'}
+    TenantFields:
+      type: object
+      properties:
+        name: {$ref: '#/components/schemas/Name'}
+        status: {type: string, enum: [active, disabled]}
+        productLimit: {type: [integer, 'null'], minimum: 0}
+        imageBytesLimit: {type: [integer, 'null'], minimum: 0}
+        domains:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [hostname]
+            properties:
+              hostname: {type: string, format: hostname, maxLength: 253}
+              pathPrefix: {type: string, pattern: '^(/[a-z0-9-]+)?$', default: ''}
+        admins:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [email]
+            properties:
+              email: {type: string, format: email}
+    Tenant:
+      $ref: '#/components/schemas/TenantFields'
+      required: [id, name, status, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        createdAt: {$ref: '#/components/schemas/Time'}
+    Usage:
+      type: object
+      properties:
+        tenantId: {$ref: '#/components/schemas/Id'}
+        productCount: {type: integer}
+        imageBytes: {type: integer}
+        apiRequests: {type: integer}
+        databaseBytes: {type: [integer, 'null'], description: 估計值}
+    Meta: {type: object}
+    PageMeta:
+      type: object
+      required: [page, pageSize, total]
+      properties:
+        page: {type: integer}
+        pageSize: {type: integer}
+        total: {type: integer}
+    Error:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            details:
+              type: array
+              items: {type: object, properties: {field: {type: string}, message: {type: string}}}
+        requestId: {type: string}
+
+  responses:
+    BadRequest: {description: 請求格式無法解析, content: &err {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Unauthorized: {description: 未登入或權杖無效, content: *err}
+    Forbidden: {description: 角色不足、非本租戶成員或租戶停用, content: *err}
+    NotFound: {description: 資源或租戶不存在（含他租戶資源）, content: *err}
+    Conflict: {description: 重複或超過配額, content: *err}
+    TooLarge: {description: 檔案過大, content: *err}
+    Unprocessable: {description: 欄位驗證失敗, content: *err}
+    TooMany:
+      description: 超過速率限制
+      headers:
+        Retry-After: {schema: {type: integer}}
+      content: *err
+    NoContent: {description: 成功，無內容}
+    Site:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/SiteFields'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    Settings:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/Settings'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    PublicProduct:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/PublicProduct'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    PublicProductList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/PublicProduct'}}, meta: {$ref: '#/components/schemas/PageMeta'}}}}}
+    AdminProduct:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/AdminProduct'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    AdminProductList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/AdminProduct'}}, meta: {$ref: '#/components/schemas/PageMeta'}}}}}
+    Image:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/Image'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    PublicCategoryList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/PublicCategory'}}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    AdminCategory:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/AdminCategory'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    AdminCategoryList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/AdminCategory'}}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    ThemeList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/Theme'}}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    Me:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/Me'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    ImportResult:
+      description: 匯入或試跑結果（含逐列錯誤）
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/ImportResult'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    Export:
+      description: 匯出檔
+      content:
+        text/csv: {schema: {type: string}}
+        application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/Backup'}, meta: {$ref: '#/components/schemas/Meta'}}}}
+    TenantExport:
+      description: 租戶搬遷資料包
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/TenantBackup'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    AuditLogList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/AuditLog'}}, meta: {$ref: '#/components/schemas/PageMeta'}}}}}
+    Tenant:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {$ref: '#/components/schemas/Tenant'}, meta: {$ref: '#/components/schemas/Meta'}}}}}
+    TenantList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/Tenant'}}, meta: {$ref: '#/components/schemas/PageMeta'}}}}}
+    UsageList:
+      description: 成功
+      content: {application/json: {schema: {type: object, required: [data, meta], properties: {data: {type: array, items: {$ref: '#/components/schemas/Usage'}}, meta: {$ref: '#/components/schemas/PageMeta'}}}}}
